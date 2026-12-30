@@ -3,26 +3,36 @@ import { getSignedUrl } from "@aws-sdk/s3-request-presigner"
 import { Resend } from "resend"
 import { getCatalogItemById } from "@/lib/db/d1-client"
 
+const storageAccountId = process.env.STORAGE_ACCOUNT_ID || process.env.CLOUDFLARE_ACCOUNT_ID;
+
 const s3Client = new S3Client({
   region: "auto",
-  endpoint: process.env.STORAGE_ENDPOINT || `https://${process.env.STORAGE_ACCOUNT_ID}.r2.cloudflarestorage.com`,
+  endpoint: process.env.STORAGE_ENDPOINT || `https://${storageAccountId}.r2.cloudflarestorage.com`,
   credentials: {
     accessKeyId: process.env.STORAGE_ACCESS_KEY_ID || "",
     secretAccessKey: process.env.STORAGE_SECRET_ACCESS_KEY || "",
   },
 })
 
-const resend = new Resend(process.env.RESEND_API_KEY)
+function getResendClient() {
+  const apiKey = process.env.RESEND_API_KEY;
+  if (!apiKey) {
+    throw new Error("RESEND_API_KEY is not configured");
+  }
+  return new Resend(apiKey);
+}
 
 export async function generateDownloadLink(trackId: string): Promise<string> {
-  const bucket = process.env.STORAGE_BUCKET_NAME || "AUDIO-FILES";
+  const bucket = process.env.STORAGE_BUCKET_NAME || "audio-files";
   
   // 0. Hardcoded Priority Mapping 
   const hardcodedMapping: Record<string, string> = {
     'akad': 'shades/AKAD_master-320kbps.mp3',
     'fresh': 'shades/FRESH_master-320kpbs.mp3',
+    'late': 'shades/LATE_master-320kbps.mp3',
     'trk_0': 'shades/AKAD_master-320kbps.mp3', // Map fallback ID for AKAD
-    'trk_1': 'shades/FRESH_master-320kpbs.mp3'  // Map fallback ID for FRESH
+    'trk_1': 'shades/FRESH_master-320kpbs.mp3', // Map fallback ID for FRESH
+    'trk_2': 'shades/LATE_master-320kbps.mp3',  // Map fallback ID for LATE
   };
 
   const normalizedId = trackId.toLowerCase();
@@ -36,10 +46,13 @@ export async function generateDownloadLink(trackId: string): Promise<string> {
 
   // 1. Try exact key lookup from D1 catalog (preferred — no guessing)
   const catalogItem = await getCatalogItemById(trackId);
-  if (catalogItem?.r2_download_key) {
+  const catalogKey =
+    catalogItem?.r2_download_key ||
+    (catalogItem?.slug ? hardcodedMapping[catalogItem.slug.toLowerCase()] : undefined);
+  if (catalogKey) {
     const command = new GetObjectCommand({
       Bucket: bucket,
-      Key: catalogItem.r2_download_key,
+      Key: catalogKey,
     });
     return await getSignedUrl(s3Client, command, { expiresIn: 7200 });
   }
@@ -103,6 +116,7 @@ export async function sendReceiptAndLink(
   `;
 
   // Provide idempotency key using Razorpay order ID to avoid double-sends if function retries
+  const resend = getResendClient();
   const { data, error } = await resend.emails.send(
     {
       from: "NILXNJXN <store@nilxnjxn.com>",

@@ -50,11 +50,15 @@ export async function POST(request: NextRequest) {
       if (order.track_id) {
         try {
           existingLink = await generateDownloadLink(order.track_id);
-        } catch {}
+        } catch (linkErr) {
+          console.error("Idempotent download link generation failed:", linkErr);
+        }
       }
       return NextResponse.json({ 
         success: true, 
-        message: "Order already processed",
+        message: existingLink
+          ? "Order already processed"
+          : "Order already processed, but download link could not be generated. Please request a new link.",
         downloadLink: existingLink,
         orderId,
         trackId: order.track_id,
@@ -66,6 +70,7 @@ export async function POST(request: NextRequest) {
 
     // Fulfillment
     let downloadLink: string | null = null;
+    let emailSent = false;
     try {
       const user = await getUserByEmail(email)
       if (!user) throw new Error("User not found for fulfillment")
@@ -80,16 +85,24 @@ export async function POST(request: NextRequest) {
         order.amount,
         orderId
       )
+      emailSent = true;
     } catch (fulfillErr) {
       console.error("Fulfillment Error:", fulfillErr)
       // Even if fulfillment fails initially, payment succeeded. 
       // User can regenerate link using request-link flow.
     }
 
+    const message = downloadLink && emailSent
+      ? "Payment verified and link delivered successfully"
+      : downloadLink
+        ? "Payment verified. Download link is ready, though email delivery failed."
+        : "Payment verified, but download link generation failed. Please use request-link or contact support.";
+
     return NextResponse.json({
       success: true,
-      message: "Payment verified and link delivered successfully",
+      message,
       downloadLink,
+      emailSent,
       orderId,
       trackId: order.track_id,
     })

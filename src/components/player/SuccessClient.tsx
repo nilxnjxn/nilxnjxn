@@ -11,6 +11,8 @@ import Image from 'next/image';
 
 interface SessionFulfillment {
   downloadUrl: string;
+  trackingCode?: string;
+  emailSent?: boolean;
   trackTitle?: string;
   season?: string;
   price?: string;
@@ -24,6 +26,7 @@ export function SuccessClient() {
 
   const [fulfillment, setFulfillment] = useState<SessionFulfillment | null>(null);
   const [downloadTriggered, setDownloadTriggered] = useState(false);
+  const [copiedCode, setCopiedCode] = useState(false);
 
   useEffect(() => {
     if (!orderId || typeof window === 'undefined') return;
@@ -44,6 +47,17 @@ export function SuccessClient() {
     setDownloadTriggered(true);
     // Trigger download in new tab / direct stream
     window.open(fulfillment.downloadUrl, '_blank', 'noopener,noreferrer');
+  };
+
+  const handleCopyCode = async () => {
+    if (!fulfillment?.trackingCode) return;
+    try {
+      await navigator.clipboard.writeText(fulfillment.trackingCode);
+      setCopiedCode(true);
+      setTimeout(() => setCopiedCode(false), 2000);
+    } catch {
+      // Clipboard API unavailable
+    }
   };
 
   return (
@@ -99,6 +113,29 @@ export function SuccessClient() {
                 <HugeiconsIcon icon={ArrowRight01Icon} size={16} />
               </Link>
             </Magnetic>
+          )}
+
+          {fulfillment?.trackingCode && (
+            <div className="space-y-3 rounded-2xl border border-white/10 bg-black/40 p-5">
+              <p className="font-functional text-[10px] tracking-[0.25em] text-white/40 uppercase">
+                Your Tracking Code
+              </p>
+              <div className="flex items-center justify-center gap-3">
+                <code className="rounded-lg bg-white/10 px-4 py-2 font-mono text-lg tracking-widest text-white">
+                  {fulfillment.trackingCode}
+                </code>
+                <button
+                  type="button"
+                  onClick={handleCopyCode}
+                  className="font-functional rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-[10px] tracking-widest text-white/70 uppercase transition-colors hover:bg-white hover:text-black"
+                >
+                  {copiedCode ? 'COPIED' : 'COPY'}
+                </button>
+              </div>
+              <p className="font-functional text-[10px] text-white/30">
+                Save this code with your email to regenerate your download link anytime.
+              </p>
+            </div>
           )}
 
           <p className="text-[10px] tracking-[0.2em] text-white/30 uppercase">

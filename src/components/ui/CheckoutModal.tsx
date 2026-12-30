@@ -98,20 +98,25 @@ export function CheckoutModal({ onClose, track }: CheckoutModalProps) {
           const verifyData = await verifyRes.json() as { 
             error?: string;
             downloadLink?: string;
+            trackingCode?: string | null;
+            email?: string | null;
+            emailSent?: boolean;
             orderId?: string;
             trackId?: string;
           };
           if (verifyRes.ok) {
             toast.success('Payment confirmed! Opening your unlocked download...');
-            if (verifyData.downloadLink && typeof window !== 'undefined') {
+            if ((verifyData.downloadLink || verifyData.trackingCode) && typeof window !== 'undefined') {
               try {
                 sessionStorage.setItem(`download_${data.dbOrderId}`, JSON.stringify({
-                  downloadUrl: verifyData.downloadLink,
+                  downloadUrl: verifyData.downloadLink || '',
+                  trackingCode: verifyData.trackingCode || undefined,
+                  emailSent: verifyData.emailSent,
                   trackTitle: track.title,
                   season: track.season,
                   price: track.price,
                   orderId: data.dbOrderId,
-                  email,
+                  email: verifyData.email || email,
                 }));
               } catch (storageErr) {
                 console.warn('Session storage write failed', storageErr);

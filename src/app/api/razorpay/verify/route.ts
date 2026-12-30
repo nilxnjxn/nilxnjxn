@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 import crypto from "crypto"
-import { getOrderById, updateOrderStatus, getUserByEmail } from "@/lib/db/d1-client"
+import { getOrderById, updateOrderStatus, getUserById } from "@/lib/db/d1-client"
 import { generateDownloadLink, sendReceiptAndLink } from "@/lib/fulfillment/delivery"
 
 const verifyPaymentSchema = z.object({
@@ -20,9 +20,14 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: result.error.issues.map(e => e.message).join(', ') }, { status: 400 })
     }
 
-    const { razorpay_payment_id, razorpay_order_id, razorpay_signature, orderId, email } = result.data
+    const { razorpay_payment_id, razorpay_order_id, razorpay_signature, orderId } = result.data
 
-    // Verify Razorpay signature
+    // Ensure verified Razorpay order matches the order being unlocked
+    if (orderId !== razorpay_order_id) {
+      return NextResponse.json({ error: "Order ID mismatch" }, { status: 400 })
+    }
+
+    // Verify Razorpay signature using constant-time comparison
     const keySecret = process.env.RAZORPAY_KEY_SECRET
     if (!keySecret) {
       return NextResponse.json({ error: "Payment configuration error" }, { status: 500 })
@@ -31,7 +36,11 @@ export async function POST(request: NextRequest) {
     const body = razorpay_order_id + "|" + razorpay_payment_id
     const expectedSignature = crypto.createHmac("sha256", keySecret).update(body.toString()).digest("hex")
 
-    const isAuthentic = expectedSignature === razorpay_signature
+    const expectedBuf = Buffer.from(expectedSignature, "utf8")
+    const receivedBuf = Buffer.from(razorpay_signature, "utf8")
+    const isAuthentic =
+      expectedBuf.length === receivedBuf.length &&
+      crypto.timingSafeEqual(expectedBuf, receivedBuf)
 
     if (!isAuthentic) {
       return NextResponse.json({ error: "Payment verification failed" }, { status: 400 })
@@ -44,18 +53,27 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Order not found" }, { status: 404 })
     }
 
+    // Fetch the order's actual owner from D1 (never trust client-supplied email)
+    const user = await getUserById(order.user_id)
+
     if (order.status === "paid") {
-      // Idempotency: if already paid, return fresh link for immediate in-app fulfillment
+      // Idempotency: if already paid, return fresh link + tracking code for immediate in-app fulfillment
       let existingLink: string | null = null;
       if (order.track_id) {
         try {
           existingLink = await generateDownloadLink(order.track_id);
-        } catch {}
+        } catch (linkErr) {
+          console.error("Idempotent download link generation failed:", linkErr);
+        }
       }
       return NextResponse.json({ 
         success: true, 
-        message: "Order already processed",
+        message: existingLink
+          ? "Order already processed"
+          : "Order already processed, but download link could not be generated. Please request a new link.",
         downloadLink: existingLink,
+        trackingCode: user?.tracking_code ?? null,
+        email: user?.email ?? null,
         orderId,
         trackId: order.track_id,
       });
@@ -64,32 +82,42 @@ export async function POST(request: NextRequest) {
     // Update order status
     await updateOrderStatus(orderId, "paid", razorpay_payment_id)
 
-    // Fulfillment
+    // Fulfillment: generate R2 download link + send email via Resend with tracking code
     let downloadLink: string | null = null;
+    let emailSent = false;
     try {
-      const user = await getUserByEmail(email)
       if (!user) throw new Error("User not found for fulfillment")
       if (!order.track_id) throw new Error("Order has no track_id")
 
       downloadLink = await generateDownloadLink(order.track_id)
       
       await sendReceiptAndLink(
-        email,
+        user.email,
         user.tracking_code,
         downloadLink,
         order.amount,
         orderId
       )
+      emailSent = true;
     } catch (fulfillErr) {
       console.error("Fulfillment Error:", fulfillErr)
       // Even if fulfillment fails initially, payment succeeded. 
       // User can regenerate link using request-link flow.
     }
 
+    const message = downloadLink && emailSent
+      ? "Payment verified and link delivered successfully"
+      : downloadLink
+        ? "Payment verified. Download link is ready, though email delivery failed."
+        : "Payment verified, but download link generation failed. Please use request-link or contact support.";
+
     return NextResponse.json({
       success: true,
-      message: "Payment verified and link delivered successfully",
+      message,
       downloadLink,
+      trackingCode: user?.tracking_code ?? null,
+      email: user?.email ?? null,
+      emailSent,
       orderId,
       trackId: order.track_id,
     })

@@ -3,9 +3,11 @@ import { S3Client, PutObjectCommand } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { verifyAdminAuth } from "@/lib/auth";
 
+const storageAccountId = process.env.STORAGE_ACCOUNT_ID || process.env.CLOUDFLARE_ACCOUNT_ID;
+
 const s3Client = new S3Client({
   region: "auto",
-  endpoint: process.env.STORAGE_ENDPOINT || `https://${process.env.STORAGE_ACCOUNT_ID}.r2.cloudflarestorage.com`,
+  endpoint: process.env.STORAGE_ENDPOINT || `https://${storageAccountId}.r2.cloudflarestorage.com`,
   credentials: {
     accessKeyId: process.env.STORAGE_ACCESS_KEY_ID || "",
     secretAccessKey: process.env.STORAGE_SECRET_ACCESS_KEY || "",

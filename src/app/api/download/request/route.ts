@@ -52,6 +52,11 @@ export async function POST(request: NextRequest) {
           <p style="font-size: 12px; color: #555; margin-top: 15px;">* Link expires in 2 hours.</p>
         </div>
 
+        <div style="margin-top: 40px; padding-top: 20px; border-top: 1px dashed #333;">
+          <p style="color: #888; font-size: 12px;">Keep this Tracking Code. It is your identity for future downloads:</p>
+          <code style="font-size: 18px; color: #fff; background: #222; padding: 5px 10px; border-radius: 4px;">${trackingCode}</code>
+        </div>
+
         <p style="font-size: 12px; color: #444; margin-top: 40px;">
           Lost connection? <a href="${appUrl}/request-link" style="color: #888;">Request another link</a>.
         </p>
